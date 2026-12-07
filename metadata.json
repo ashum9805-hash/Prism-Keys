@@ -1,0 +1,6 @@
+{
+  "name": "PrismKeys",
+  "description": "Custom Android keyboard with QWERTY/AZERTY/QWERTZ/Dvorak/Colemak layouts, gesture typing, autocorrect, personal dictionary, emoji kitchen mixer, voice input, custom themes, and live AI translation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

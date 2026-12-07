@@ -1,0 +1,38 @@
+<resources>
+    <string name="app_name">PrismKeys</string>
+    <string name="ime_service_name">PrismKeys Keyboard</string>
+    <string name="subtype_en_qwerty">English (QWERTY)</string>
+    <string name="subtype_fr_azerty">French (AZERTY)</string>
+    <string name="subtype_de_qwertz">German (QWERTZ)</string>
+    <string name="subtype_multilingual">Multilingual</string>
+
+    <string name="nav_playground">Playground</string>
+    <string name="nav_layouts">Layouts</string>
+    <string name="nav_themes">Themes</string>
+    <string name="nav_dictionary">Dictionary</string>
+
+    <string name="setup_enable_keyboard">Enable PrismKeys</string>
+    <string name="setup_switch_keyboard">Switch Input</string>
+    <string name="setup_keyboard_active">PrismKeys is active as your system keyboard</string>
+    <string name="setup_keyboard_enabled_not_selected">Enabled in Settings — tap Switch Input to activate</string>
+    <string name="setup_keyboard_not_enabled">Try it below right now, or enable as your device keyboard</string>
+
+    <string name="cd_voice_input">Voice input</string>
+    <string name="cd_translate_tab">In-keyboard translation</string>
+    <string name="cd_emoji_tab">Emojis</string>
+    <string name="cd_mixer_tab">Emoji mixer</string>
+    <string name="cd_clipboard_tab">Clipboard</string>
+    <string name="cd_text_edit_tab">Text edit and cursor control</string>
+    <string name="cd_numpad_tab">Number pad</string>
+    <string name="cd_rewrite_tab">AI rewrite and proofread</string>
+    <string name="cd_one_handed">Toggle one-handed mode</string>
+    <string name="cd_keys_tab">Keyboard</string>
+    <string name="cd_hub_tab">Features and customize top bar</string>
+    <string name="cd_layouts_tab">Switch layout</string>
+    <string name="cd_themes_tab">Switch theme</string>
+    <string name="cd_ai_predict">Context-aware AI predictions</string>
+    <string name="cd_backspace">Backspace</string>
+    <string name="cd_shift">Shift</string>
+    <string name="cd_enter">Enter</string>
+    <string name="cd_send_message">Send message</string>
+</resources>
