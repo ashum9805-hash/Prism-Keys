@@ -192,13 +192,29 @@ class KeyboardEngineTest {
     fun mathEvaluatorAndTrailingExtractorWork() {
         assertEquals("168", KeyboardEngine.evaluateMathExpression("24*7"))
         assertEquals("30", KeyboardEngine.evaluateMathExpression("(10 + 5) * 2"))
+        assertEquals("30", KeyboardEngine.evaluateMathExpression("200 * 15%"))
         assertEquals("12.5", KeyboardEngine.evaluateMathExpression("25 / 2"))
         assertEquals(null, KeyboardEngine.evaluateMathExpression("10 / 0"))
+        assertEquals(null, KeyboardEngine.evaluateMathExpression("10%3"))
         assertEquals(null, KeyboardEngine.evaluateMathExpression("42"))
 
         val extracted = KeyboardEngine.extractTrailingMathResult("Total is 12+8=")
         assertEquals("12+8=", extracted?.first)
         assertEquals("20", extracted?.second)
+
+        val parenExtracted = KeyboardEngine.extractTrailingMathResult("Total is (10 + 5) * 2=")
+        assertEquals("(10 + 5) * 2=", parenExtracted?.first)
+        assertEquals("30", parenExtracted?.second)
+
+        val percentExtracted = KeyboardEngine.extractTrailingMathResult("Sale 200*15%=")
+        assertEquals("200*15%=", percentExtracted?.first)
+        assertEquals("30", percentExtracted?.second)
+
+        val trailingSpace = KeyboardEngine.extractTrailingMathResult("Total is 12+8 ")
+        assertEquals("12+8 ", trailingSpace?.first)
+        assertEquals("20", trailingSpace?.second)
+
+        assertEquals(null, KeyboardEngine.extractTrailingMathResult("10%3="))
         assertEquals(null, KeyboardEngine.extractTrailingMathResult("Hello world"))
     }
 

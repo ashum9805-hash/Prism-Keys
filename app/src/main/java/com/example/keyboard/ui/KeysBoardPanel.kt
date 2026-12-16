@@ -311,6 +311,8 @@ fun KeysBoardPanel(
                                     else if (pressedPreview?.keyId == digit) pressedPreview = null
                                 },
                                 onTap = {
+                                    accentTargetKey = null
+                                    accentOptions = emptyList()
                                     hapticTick()
                                     onKeyPress(digit)
                                 },
@@ -435,6 +437,8 @@ fun KeysBoardPanel(
                                             recomputeGridMetrics(gridBoxCoords)
                                         },
                                     onTap = {
+                                        accentTargetKey = null
+                                        accentOptions = emptyList()
                                         hapticTick()
                                         if (keyPage == KeyPage.ALPHA) onShiftPress() else onExtendedSymbolToggle()
                                     }
@@ -495,6 +499,8 @@ fun KeysBoardPanel(
                                         else if (pressedPreview?.keyId == keyChar) pressedPreview = null
                                     },
                                     onTap = {
+                                        accentTargetKey = null
+                                        accentOptions = emptyList()
                                         hapticTick()
                                         onKeyPress(keyChar)
                                     },
@@ -561,6 +567,8 @@ fun KeysBoardPanel(
                                                                 finishedSwipe = true
                                                                 currentOnBackspaceRangeFinish()
                                                             } else if (!holdRepeatFired) {
+                                                                accentTargetKey = null
+                                                                accentOptions = emptyList()
                                                                 feedbackTick(AudioManager.FX_KEYPRESS_DELETE)
                                                                 currentOnBackspacePress()
                                                             }
@@ -569,6 +577,8 @@ fun KeysBoardPanel(
                                                         val dx = change.position.x - startX
                                                         if (currentBackspaceSwipeEnabled && (isSwipingRange || dx < -dragThresholdPx)) {
                                                             if (!isSwipingRange) {
+                                                                accentTargetKey = null
+                                                                accentOptions = emptyList()
                                                                 holdActive = false
                                                                 isSwipingRange = true
                                                                 currentOnBackspaceRangeStart()
@@ -644,6 +654,8 @@ fun KeysBoardPanel(
                     isHighlighted = keyPage != KeyPage.ALPHA,
                     modifier = mod,
                     onTap = {
+                        accentTargetKey = null
+                        accentOptions = emptyList()
                         hapticTick()
                         onSymbolToggle()
                     }
@@ -665,6 +677,8 @@ fun KeysBoardPanel(
                     isHighlighted = false,
                     modifier = mod,
                     onTap = {
+                        accentTargetKey = null
+                        accentOptions = emptyList()
                         hapticTick()
                         if (onSwitchIme != null) onSwitchIme() else onEmojiQuickOpen()
                     }
@@ -686,6 +700,8 @@ fun KeysBoardPanel(
                     isHighlighted = true,
                     modifier = mod,
                     onTap = {
+                        accentTargetKey = null
+                        accentOptions = emptyList()
                         feedbackTick(AudioManager.FX_KEYPRESS_RETURN)
                         onEnterPress()
                     }
@@ -709,6 +725,8 @@ fun KeysBoardPanel(
                             isHighlighted = false,
                             modifier = mod,
                             onTap = {
+                                accentTargetKey = null
+                                accentOptions = emptyList()
                                 hapticTick()
                                 onEmojiQuickOpen()
                             }
@@ -729,6 +747,8 @@ fun KeysBoardPanel(
                             isHighlighted = false,
                             modifier = mod,
                             onTap = {
+                                accentTargetKey = null
+                                accentOptions = emptyList()
                                 hapticTick()
                                 onVoiceQuickOpen()
                             }
@@ -760,6 +780,8 @@ fun KeysBoardPanel(
                                 else if (pressedPreview?.keyId == slotId) pressedPreview = null
                             },
                             onTap = {
+                                accentTargetKey = null
+                                accentOptions = emptyList()
                                 hapticTick()
                                 onKeyPress(slotId)
                             },
@@ -822,6 +844,8 @@ fun KeysBoardPanel(
                             )
                         }
                         .clickable {
+                            accentTargetKey = null
+                            accentOptions = emptyList()
                             feedbackTick(AudioManager.FX_KEYPRESS_SPACEBAR)
                             onSpacePress()
                         }

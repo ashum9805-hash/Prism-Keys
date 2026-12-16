@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -211,8 +212,7 @@ fun PlaygroundScreen(
                         )
                         if (messages.isNotEmpty()) {
                             IconButton(
-                                onClick = { viewModel.clearPlaygroundMessages() },
-                                modifier = Modifier.size(32.dp)
+                                onClick = { viewModel.clearPlaygroundMessages() }
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.DeleteSweep,
@@ -386,9 +386,7 @@ fun PlaygroundScreen(
                             IconButton(
                                 onClick = { viewModel.copyCurrentPlaygroundInput(pinImmediately = false) },
                                 enabled = composer.fullText.isNotBlank(),
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("playground_copy_button")
+                                modifier = Modifier.testTag("playground_copy_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.ContentCopy,
@@ -403,6 +401,7 @@ fun PlaygroundScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 shape = CircleShape,
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable { viewModel.sendComposerMessage() }

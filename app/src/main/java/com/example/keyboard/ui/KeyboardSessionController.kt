@@ -273,6 +273,11 @@ class KeyboardSessionController(
     }
 
     fun dispose() {
+        voiceController.stopListening()
+        translateJob?.cancel()
+        rewriteJob?.cancel()
+        aiPredictJob?.cancel()
+        mixerJob?.cancel()
         try {
             systemClipboard?.removePrimaryClipChangedListener(clipboardListener)
         } catch (_: Throwable) {
@@ -1376,6 +1381,13 @@ class KeyboardSessionController(
                 voicePartialCommittedLength = 0
             }
         }
+        if (_activePanel.value == KeyboardPanel.TRANSLATE) {
+            finalizeLiveTranslationSession(clearDraft = false)
+        } else {
+            translateJob?.cancel()
+        }
+        rewriteJob?.cancel()
+        aiPredictJob?.cancel()
         if (_backspaceSwipeWordCount.value > 0 || swipeDeletedChunks.isNotEmpty()) {
             finishBackspaceRangeDelete()
         }
@@ -1387,7 +1399,7 @@ class KeyboardSessionController(
 
     fun canSwitchSystemKeyboard(): Boolean = bridge.canSwitchSystemIme()
 
-    fun resetComposingForNewField() {
+    fun resetComposingForNewField(resetTransientPanel: Boolean = false) {
         _currentWord.value = ""
         _lastAutoCorrectedOriginal.value = null
         _aiContextState.value = ContextAiState.Idle
@@ -1396,6 +1408,24 @@ class KeyboardSessionController(
         _statusBanner.value = null
         swipeDeletedChunks.clear()
         _backspaceSwipeWordCount.value = 0
+        if (resetTransientPanel && _activePanel.value in listOf(
+                KeyboardPanel.TRANSLATE,
+                KeyboardPanel.VOICE,
+                KeyboardPanel.REWRITE
+            )
+        ) {
+            if (_activePanel.value == KeyboardPanel.VOICE) {
+                voiceController.stopListening()
+                voicePartialCommittedLength = 0
+            }
+            if (_activePanel.value == KeyboardPanel.TRANSLATE) {
+                translateJob?.cancel()
+                _translateDraft.value = ""
+                _translationState.value = TranslationUiState.Idle
+            }
+            _translateToDraft.value = false
+            _activePanel.value = KeyboardPanel.KEYS
+        }
 
         if (_shiftMode.value != ShiftMode.CAPS_LOCK) {
             if (panelData.value.settings.autoCapitalize) {

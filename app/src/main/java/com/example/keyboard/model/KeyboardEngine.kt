@@ -351,17 +351,19 @@ object KeyboardEngine {
         return result
     }
 
+    private val TRAILING_MATH_REGEX = Regex(
+        """((?:\(+\s*)*(?:(?<![A-Za-z0-9_])[+-])?[0-9]+(?:\.[0-9]+)?%?(?:\s*\)+)*(?:\s*[+\-*/×÷]\s*(?:\(+\s*)*[+-]?[0-9]+(?:\.[0-9]+)?%?(?:\s*\)+)*)+)\s*=?\s*$"""
+    )
+
     /**
      * Extracts a trailing arithmetic expression (optionally ending with '=')
      * from text before cursor and returns (expression, evaluatedResult) if valid.
      */
     fun extractTrailingMathResult(textBeforeCursor: String): Pair<String, String>? {
-        val trimmed = textBeforeCursor.trimEnd()
-        if (trimmed.isEmpty()) return null
-        val match = Regex("""([0-9]+(?:\.[0-9]+)?(?:\s*[+\-*/×÷%]\s*[0-9]+(?:\.[0-9]+)?)+)\s*=?\s*$""")
-            .find(trimmed) ?: return null
+        if (textBeforeCursor.isBlank()) return null
+        val match = TRAILING_MATH_REGEX.find(textBeforeCursor) ?: return null
         val exprRaw = match.groupValues[1]
-        val hasEquals = trimmed.endsWith("=")
+        val hasEquals = textBeforeCursor.trimEnd().endsWith("=")
         if (!hasEquals && exprRaw.none { it in "+-*/×÷%" }) return null
         val result = evaluateMathExpression(exprRaw) ?: return null
         return match.value to result

@@ -342,7 +342,8 @@ fun PrismKeyboardView(
 
                 val extraSlotCount = (if (lastAutoOriginal != null) 1 else 0) +
                     (if (controller.isCurrentWordUnknown()) 1 else 0) +
-                    (if (mathResultHint != null) 1 else 0)
+                    (if (mathResultHint != null) 1 else 0) +
+                    (if (aiContextState is ContextAiState.Error) 1 else 0)
                 val maxCandidates = (4 - extraSlotCount).coerceAtLeast(1)
 
                 activeCandidates.take(maxCandidates).forEach { cand ->

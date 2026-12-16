@@ -32,6 +32,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -441,7 +442,11 @@ fun ThemesScreen(
                         ToggleRow("Suggestion & Autocorrect Strip", settings.showSuggestionStrip) {
                             viewModel.updateStylePreferences(showSuggestionStrip = it)
                         }
-                        ToggleRow("AI Context Predict Button", settings.showAiButtonInStrip) {
+                        ToggleRow(
+                            label = "AI Context Predict Button",
+                            checked = settings.showAiButtonInStrip,
+                            enabled = settings.showSuggestionStrip
+                        ) {
                             viewModel.updateStylePreferences(showAiButtonInStrip = it)
                         }
                         ToggleRow("Gesture Glide Typing", settings.gestureTypingEnabled) {
@@ -496,7 +501,8 @@ private fun ColorSwatchRow(
                 val isSelected = hex == selectedHex
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(Color(hex))
                         .border(
@@ -515,6 +521,7 @@ private fun ColorSwatchRow(
 private fun ToggleRow(
     label: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -525,10 +532,15 @@ private fun ToggleRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            },
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 8.dp)
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }

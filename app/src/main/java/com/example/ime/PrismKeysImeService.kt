@@ -303,7 +303,7 @@ class PrismKeysImeService :
         super.onStartInputView(info, restarting)
         attachTreeOwnersToWindow()
         moveToLifecycleState(Lifecycle.State.RESUMED)
-        controller.resetComposingForNewField()
+        controller.resetComposingForNewField(resetTransientPanel = !restarting)
         controller.syncFromSystemClipboard()
     }
 

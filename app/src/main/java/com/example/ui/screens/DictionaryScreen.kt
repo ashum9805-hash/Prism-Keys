@@ -320,8 +320,7 @@ fun DictionaryScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("${mix.emojiA}+${mix.emojiB}", fontSize = 12.sp)
                                         IconButton(
-                                            onClick = { viewModel.deleteEmojiMix(mix.id) },
-                                            modifier = Modifier.size(28.dp)
+                                            onClick = { viewModel.deleteEmojiMix(mix.id) }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.Delete,
