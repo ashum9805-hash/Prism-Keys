@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,8 +81,16 @@ fun TextEditBoardPanel(
     onReturnToKeys: () -> Unit
 ) {
     val view = LocalView.current
+    val currentHapticEnabled by rememberUpdatedState(hapticEnabled)
+    val currentOnMoveStep by rememberUpdatedState(onMoveStep)
+    val currentOnMoveVertical by rememberUpdatedState(onMoveVertical)
     fun tick() {
-        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (currentHapticEnabled) {
+            try {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     Column(
@@ -229,20 +238,20 @@ fun TextEditBoardPanel(
                                         accumY += dragAmount.y
                                         if (accumX > 22f) {
                                             tick()
-                                            onMoveStep(1)
+                                            currentOnMoveStep(1)
                                             accumX = 0f
                                         } else if (accumX < -22f) {
                                             tick()
-                                            onMoveStep(-1)
+                                            currentOnMoveStep(-1)
                                             accumX = 0f
                                         }
                                         if (accumY > 34f) {
                                             tick()
-                                            onMoveVertical(1)
+                                            currentOnMoveVertical(1)
                                             accumY = 0f
                                         } else if (accumY < -34f) {
                                             tick()
-                                            onMoveVertical(-1)
+                                            currentOnMoveVertical(-1)
                                             accumY = 0f
                                         }
                                     }
@@ -487,7 +496,12 @@ fun NumberPadPanel(
 ) {
     val view = LocalView.current
     fun tick() {
-        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (hapticEnabled) {
+            try {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     val digitRows = listOf(

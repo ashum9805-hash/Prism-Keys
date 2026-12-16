@@ -58,10 +58,43 @@ object EmojiKitchenRepository {
     @Volatile
     private var indexFailedReason: String? = null
 
-    private val pairToRelativePath = HashMap<String, String>(32768)
-    private val partnersByEmoji = HashMap<String, MutableSet<String>>(512)
-    private val curatedPairList = ArrayList<Pair<String, String>>(4096)
-    private val discoveredKitchenEmojis = LinkedHashSet<String>(512)
+    private data class KitchenIndexSnapshot(
+        val pairToRelativePath: Map<String, String> = emptyMap(),
+        val partnersByEmoji: Map<String, Set<String>> = emptyMap(),
+        val curatedPairList: List<Pair<String, String>> = emptyList(),
+        val discoveredKitchenEmojis: List<String> = emptyList()
+    )
+
+    private class IndexBuilder {
+        val pairToRelativePath = HashMap<String, String>(32768)
+        val partnersByEmoji = HashMap<String, MutableSet<String>>(512)
+        val curatedPairList = ArrayList<Pair<String, String>>(4096)
+        val discoveredKitchenEmojis = LinkedHashSet<String>(512)
+
+        fun registerPair(leftNorm: String, rightNorm: String, relPath: String): Boolean {
+            val key = EmojiMixerEngine.pairKey(leftNorm, rightNorm)
+            if (pairToRelativePath.containsKey(key)) return false
+            pairToRelativePath[key] = relPath
+            discoveredKitchenEmojis.add(leftNorm)
+            discoveredKitchenEmojis.add(rightNorm)
+            partnersByEmoji.getOrPut(leftNorm) { HashSet() }.add(rightNorm)
+            partnersByEmoji.getOrPut(rightNorm) { HashSet() }.add(leftNorm)
+            if (leftNorm != rightNorm && leftNorm in catalogEmojiSet && rightNorm in catalogEmojiSet) {
+                curatedPairList.add(leftNorm to rightNorm)
+            }
+            return true
+        }
+
+        fun build(): KitchenIndexSnapshot = KitchenIndexSnapshot(
+            pairToRelativePath = pairToRelativePath,
+            partnersByEmoji = partnersByEmoji.mapValues { (_, v) -> v.toSet() },
+            curatedPairList = curatedPairList.toList(),
+            discoveredKitchenEmojis = discoveredKitchenEmojis.toList()
+        )
+    }
+
+    @Volatile
+    private var snapshot = KitchenIndexSnapshot()
 
     // Catalog emojis normalized (variation selector stripped)
     private val catalogEmojiSet: Set<String> by lazy {
@@ -78,20 +111,22 @@ object EmojiKitchenRepository {
     )
 
     suspend fun ensureIndexLoaded(context: Context): Boolean = withContext(Dispatchers.IO) {
-        if (indexLoaded && pairToRelativePath.isNotEmpty()) return@withContext true
+        if (indexLoaded && snapshot.pairToRelativePath.isNotEmpty()) return@withContext true
 
         indexMutex.withLock {
-            if (indexLoaded && pairToRelativePath.isNotEmpty()) return@withLock true
+            if (indexLoaded && snapshot.pairToRelativePath.isNotEmpty()) return@withLock true
 
-            val legacyFile = File(context.filesDir, LEGACY_INDEX_FILE)
+            val appCtx = context.applicationContext
+            val legacyFile = File(appCtx.filesDir, LEGACY_INDEX_FILE)
             if (legacyFile.exists()) {
                 legacyFile.delete()
             }
 
-            val cacheFile = File(context.filesDir, INDEX_CACHE_FILE)
+            val cacheFile = File(appCtx.filesDir, INDEX_CACHE_FILE)
             if (cacheFile.exists() && cacheFile.length() > 128L) {
-                val loaded = loadIndexFromDisk(cacheFile)
-                if (loaded) {
+                val loadedSnap = loadIndexFromDisk(cacheFile)
+                if (loadedSnap != null) {
+                    snapshot = loadedSnap
                     indexLoaded = true
                     indexFailedReason = null
                     return@withLock true
@@ -99,8 +134,9 @@ object EmojiKitchenRepository {
             }
 
             // Stream full Emoji Kitchen metadata JSON from remote and cache compact TSV locally
-            val downloaded = downloadAndStreamParseMetadata(cacheFile)
-            if (downloaded) {
+            val downloadedSnap = downloadAndStreamParseMetadata(cacheFile)
+            if (downloadedSnap != null) {
+                snapshot = downloadedSnap
                 indexLoaded = true
                 indexFailedReason = null
                 return@withLock true
@@ -111,21 +147,26 @@ object EmojiKitchenRepository {
 
     fun getValidPartners(emoji: String): Set<String> {
         val norm = EmojiMixerEngine.normalizeEmoji(emoji)
-        return partnersByEmoji[norm]?.toSet() ?: emptySet()
+        return snapshot.partnersByEmoji[norm] ?: emptySet()
     }
 
     fun getExtraKitchenEmojis(): List<String> {
-        if (discoveredKitchenEmojis.isEmpty()) return emptyList()
-        return discoveredKitchenEmojis.filter { it !in catalogEmojiSet }
+        val extras = snapshot.discoveredKitchenEmojis
+        if (extras.isEmpty()) return emptyList()
+        return extras.filter { it !in catalogEmojiSet }
     }
 
-    fun hasIndexedPairs(): Boolean = curatedPairList.isNotEmpty() || pairToRelativePath.isNotEmpty()
+    fun hasIndexedPairs(): Boolean {
+        val snap = snapshot
+        return snap.curatedPairList.isNotEmpty() || snap.pairToRelativePath.isNotEmpty()
+    }
 
     fun pickRandomSupportedPair(): Pair<String, String>? {
-        if (curatedPairList.isNotEmpty()) return curatedPairList.random()
-        if (partnersByEmoji.isNotEmpty()) {
-            val left = partnersByEmoji.keys.random()
-            val right = partnersByEmoji[left]?.randomOrNull() ?: return null
+        val snap = snapshot
+        if (snap.curatedPairList.isNotEmpty()) return snap.curatedPairList.random()
+        if (snap.partnersByEmoji.isNotEmpty()) {
+            val left = snap.partnersByEmoji.keys.random()
+            val right = snap.partnersByEmoji[left]?.randomOrNull() ?: return null
             return left to right
         }
         return null
@@ -133,7 +174,7 @@ object EmojiKitchenRepository {
 
     fun isPairInIndex(emojiA: String, emojiB: String): Boolean? {
         val key = EmojiMixerEngine.pairKey(emojiA, emojiB)
-        if (pairToRelativePath.containsKey(key) || starterRelativePaths.containsKey(key)) return true
+        if (snapshot.pairToRelativePath.containsKey(key) || starterRelativePaths.containsKey(key)) return true
         return if (indexLoaded) false else null
     }
 
@@ -142,12 +183,13 @@ object EmojiKitchenRepository {
         emojiA: String,
         emojiB: String
     ): EmojiKitchenLookupResult = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
         val key = EmojiMixerEngine.pairKey(emojiA, emojiB)
-        var relPath = pairToRelativePath[key] ?: starterRelativePaths[key]
+        var relPath = snapshot.pairToRelativePath[key] ?: starterRelativePaths[key]
 
         if (relPath == null) {
-            val ok = ensureIndexLoaded(context)
-            relPath = pairToRelativePath[key] ?: starterRelativePaths[key]
+            val ok = ensureIndexLoaded(appCtx)
+            relPath = snapshot.pairToRelativePath[key] ?: starterRelativePaths[key]
             if (relPath == null) {
                 return@withContext if (ok) {
                     EmojiKitchenLookupResult.NotSupported
@@ -220,28 +262,25 @@ object EmojiKitchenRepository {
         }
     }
 
-    private fun loadIndexFromDisk(cacheFile: File): Boolean {
+    private fun loadIndexFromDisk(cacheFile: File): KitchenIndexSnapshot? {
         return try {
-            pairToRelativePath.clear()
-            partnersByEmoji.clear()
-            curatedPairList.clear()
-            discoveredKitchenEmojis.clear()
+            val builder = IndexBuilder()
             BufferedReader(InputStreamReader(FileInputStream(cacheFile), Charsets.UTF_8)).use { br ->
                 br.forEachLine { line ->
                     val parts = line.split('\t')
                     if (parts.size == 3) {
-                        registerPair(parts[0], parts[1], parts[2])
+                        builder.registerPair(parts[0], parts[1], parts[2])
                     }
                 }
             }
-            pairToRelativePath.isNotEmpty()
+            if (builder.pairToRelativePath.isNotEmpty()) builder.build() else null
         } catch (e: Exception) {
             Log.w(TAG, "Failed reading disk Emoji Kitchen index", e)
-            false
+            null
         }
     }
 
-    private fun downloadAndStreamParseMetadata(cacheFile: File): Boolean {
+    private fun downloadAndStreamParseMetadata(cacheFile: File): KitchenIndexSnapshot? {
         val urls = listOf(METADATA_URL_PRIMARY, METADATA_URL_FALLBACK)
         for (url in urls) {
             try {
@@ -252,25 +291,22 @@ object EmojiKitchenRepository {
                         return@use
                     }
                     val bodyStream = response.body?.byteStream() ?: return@use
-                    pairToRelativePath.clear()
-                    partnersByEmoji.clear()
-                    curatedPairList.clear()
-                    discoveredKitchenEmojis.clear()
+                    val builder = IndexBuilder()
 
                     val tempFile = File(cacheFile.parentFile, "$INDEX_CACHE_FILE.tmp")
                     tempFile.bufferedWriter(Charsets.UTF_8).use { writer ->
                         JsonReader(InputStreamReader(bodyStream, Charsets.UTF_8)).use { reader ->
                             parseMetadataRoot(reader) { leftNorm, rightNorm, relPath ->
-                                if (registerPair(leftNorm, rightNorm, relPath)) {
+                                if (builder.registerPair(leftNorm, rightNorm, relPath)) {
                                     writer.write("$leftNorm\t$rightNorm\t$relPath\n")
                                 }
                             }
                         }
                     }
 
-                    if (pairToRelativePath.isNotEmpty()) {
+                    if (builder.pairToRelativePath.isNotEmpty()) {
                         tempFile.renameTo(cacheFile)
-                        return true
+                        return builder.build()
                     } else {
                         tempFile.delete()
                     }
@@ -280,21 +316,7 @@ object EmojiKitchenRepository {
                 indexFailedReason = e.localizedMessage ?: "Failed fetching Emoji Kitchen catalog."
             }
         }
-        return false
-    }
-
-    private fun registerPair(leftNorm: String, rightNorm: String, relPath: String): Boolean {
-        val key = EmojiMixerEngine.pairKey(leftNorm, rightNorm)
-        if (pairToRelativePath.containsKey(key)) return false
-        pairToRelativePath[key] = relPath
-        discoveredKitchenEmojis.add(leftNorm)
-        discoveredKitchenEmojis.add(rightNorm)
-        partnersByEmoji.getOrPut(leftNorm) { HashSet() }.add(rightNorm)
-        partnersByEmoji.getOrPut(rightNorm) { HashSet() }.add(leftNorm)
-        if (leftNorm != rightNorm && leftNorm in catalogEmojiSet && rightNorm in catalogEmojiSet) {
-            curatedPairList.add(leftNorm to rightNorm)
-        }
-        return true
+        return null
     }
 
     private fun parseMetadataRoot(

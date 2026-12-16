@@ -79,13 +79,14 @@ fun EmojiBoardPanel(
     var selectedCategory by remember { mutableStateOf<EmojiCategory?>(null) }
 
     val displayed = remember(searchQuery, selectedCategory) {
-        if (searchQuery.isNotBlank()) {
+        val raw = if (searchQuery.isNotBlank()) {
             EmojiCatalog.search(searchQuery)
         } else if (selectedCategory != null) {
             EmojiCatalog.allEmojis.filter { it.category == selectedCategory }
         } else {
             EmojiCatalog.allEmojis
         }
+        raw.distinctBy { it.emoji }
     }
 
     Column(

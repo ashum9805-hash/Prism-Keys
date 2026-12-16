@@ -228,4 +228,10 @@ class KeyboardEngineTest {
         val fWithoutSymbols = KeyboardLayouts.getLongPressOptions("f", includeQuickSymbols = false, uppercaseAccents = false)
         assertTrue(fWithoutSymbols.isEmpty())
     }
+
+    @Test
+    fun emojiCatalogHasUniqueKeysForLazyGrid() {
+        val uniqueCount = EmojiCatalog.allEmojis.map { it.emoji }.toSet().size
+        assertEquals(EmojiCatalog.allEmojis.size, uniqueCount)
+    }
 }

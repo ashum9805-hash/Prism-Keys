@@ -447,6 +447,12 @@ fun ThemesScreen(
                         ToggleRow("Gesture Glide Typing", settings.gestureTypingEnabled) {
                             viewModel.updateStylePreferences(gestureTypingEnabled = it)
                         }
+                        ToggleRow("Hold Letters for Quick Symbols", settings.holdForSymbolsEnabled) {
+                            viewModel.updateStylePreferences(holdForSymbolsEnabled = it)
+                        }
+                        ToggleRow("Slide Left Backspace Word Delete", settings.backspaceSwipeDeleteEnabled) {
+                            viewModel.updateStylePreferences(backspaceSwipeDeleteEnabled = it)
+                        }
                         ToggleRow("Smart Autocorrect", settings.autoCorrectEnabled) {
                             viewModel.updateStylePreferences(autoCorrectEnabled = it)
                         }
@@ -516,7 +522,13 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

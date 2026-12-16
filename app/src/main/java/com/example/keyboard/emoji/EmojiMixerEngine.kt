@@ -92,6 +92,7 @@ object EmojiMixerEngine {
      * backdrop pixels via edge flood-fill so the fused emoji renders cleanly as a transparent sticker.
      */
     fun extractTransparentSticker(source: Bitmap, maxDimPx: Int = 512): Bitmap {
+        if (source.width <= 0 || source.height <= 0) return source
         val ratio = max(source.width, source.height).toFloat() / maxDimPx.toFloat()
         val scaled = if (ratio > 1f) {
             val w = (source.width / ratio).roundToInt().coerceAtLeast(1)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.KeyboardCapslock
 import androidx.compose.material.icons.filled.Language
@@ -41,14 +43,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +80,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.prefs.KeyboardSettings
 import com.example.data.prefs.OneHandedMode
@@ -90,6 +92,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+private data class PressedKeyPreview(
+    val keyId: String,
+    val label: String,
+    val centerX: Float,
+    val topY: Float
+)
 
 @Composable
 fun KeysBoardPanel(
@@ -143,7 +153,7 @@ fun KeysBoardPanel(
         settings.horizontalKeyGapDp,
         settings.oneHandedMode
     ) {
-        mutableStateMapOf<String, LayoutCoordinates>()
+        mutableMapOf<String, LayoutCoordinates>()
     }
     val lastSentCenters = remember(
         layout.id,
@@ -155,43 +165,107 @@ fun KeysBoardPanel(
     ) {
         mutableMapOf<String, KeyCenter>()
     }
+    var rootBoxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var gridBoxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var shiftCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var backspaceCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var shiftBoundsInGrid by remember { mutableStateOf<Rect?>(null) }
     var backspaceBoundsInGrid by remember { mutableStateOf<Rect?>(null) }
     val glidePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
     var isGliding by remember { mutableStateOf(false) }
 
-    // Accent / Quick-Symbol long-press popup state
+    // In-layout Keypress Magnifier & Quick-Symbol/Accent bar state (safe without WindowManager Popups)
+    var pressedPreview by remember { mutableStateOf<PressedKeyPreview?>(null) }
     var accentTargetKey by remember { mutableStateOf<String?>(null) }
     var accentOptions by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    fun recomputeKeyCenters(boxCoords: LayoutCoordinates?) {
+    val currentOnUpdateKeyCenters by rememberUpdatedState(onUpdateKeyCenters)
+    val currentOnGestureComplete by rememberUpdatedState(onGestureComplete)
+    val currentOnBackspacePress by rememberUpdatedState(onBackspacePress)
+    val currentOnBackspaceWordDelete by rememberUpdatedState(onBackspaceWordDelete)
+    val currentOnBackspaceRangeStart by rememberUpdatedState(onBackspaceRangeStart)
+    val currentOnBackspaceRangeTarget by rememberUpdatedState(onBackspaceRangeTarget)
+    val currentOnBackspaceRangeFinish by rememberUpdatedState(onBackspaceRangeFinish)
+    val currentBackspaceSwipeEnabled by rememberUpdatedState(settings.backspaceSwipeDeleteEnabled)
+    val currentOnCursorSwipe by rememberUpdatedState(onCursorSwipe)
+
+    LaunchedEffect(keyPage, layout.id) {
+        pressedPreview = null
+        accentTargetKey = null
+        accentOptions = emptyList()
+        isGliding = false
+        glidePoints.clear()
+        if (keyPage != KeyPage.ALPHA) {
+            shiftCoords = null
+            shiftBoundsInGrid = null
+        }
+    }
+
+    fun recomputeGridMetrics(boxCoords: LayoutCoordinates?) {
         if (boxCoords == null || !boxCoords.isAttached) return
         val updated = HashMap<String, KeyCenter>(keyCoordsMap.size)
         keyCoordsMap.forEach { (ch, kCoords) ->
             if (kCoords.isAttached) {
-                val center = boxCoords.localPositionOf(
-                    kCoords,
-                    Offset(kCoords.size.width / 2f, kCoords.size.height / 2f)
-                )
-                updated[ch] = KeyCenter(ch, center.x, center.y)
+                try {
+                    val center = boxCoords.localPositionOf(
+                        kCoords,
+                        Offset(kCoords.size.width / 2f, kCoords.size.height / 2f)
+                    )
+                    updated[ch] = KeyCenter(ch, center.x, center.y)
+                } catch (_: IllegalStateException) {
+                }
             }
         }
         if (updated.isNotEmpty() && updated != lastSentCenters) {
             lastSentCenters.clear()
             lastSentCenters.putAll(updated)
-            onUpdateKeyCenters(updated)
+            currentOnUpdateKeyCenters(updated)
+        }
+        shiftCoords?.takeIf { it.isAttached }?.let { coords ->
+            try {
+                shiftBoundsInGrid = boxCoords.localBoundingBoxOf(coords, clipBounds = false)
+            } catch (_: IllegalStateException) {
+            }
+        }
+        backspaceCoords?.takeIf { it.isAttached }?.let { coords ->
+            try {
+                backspaceBoundsInGrid = boxCoords.localBoundingBoxOf(coords, clipBounds = false)
+            } catch (_: IllegalStateException) {
+            }
+        }
+    }
+
+    fun showKeyPreview(keyId: String, label: String, keyCoords: LayoutCoordinates?) {
+        if (!settings.popupOnKeypress) return
+        val root = rootBoxCoords
+        if (root != null && root.isAttached && keyCoords != null && keyCoords.isAttached) {
+            try {
+                val topCenter = root.localPositionOf(
+                    keyCoords,
+                    Offset(keyCoords.size.width / 2f, 0f)
+                )
+                pressedPreview = PressedKeyPreview(
+                    keyId = keyId,
+                    label = label,
+                    centerX = topCenter.x,
+                    topY = topCenter.y
+                )
+            } catch (_: IllegalStateException) {
+            }
         }
     }
 
     fun feedbackTick(soundEffect: Int = AudioManager.FX_KEYPRESS_STANDARD) {
         if (settings.hapticFeedback) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            try {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            } catch (_: Throwable) {
+            }
         }
         if (settings.soundOnKeypress) {
             try {
                 audioManager?.playSoundEffect(soundEffect, -1f)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
@@ -205,7 +279,11 @@ fun KeysBoardPanel(
     }
 
     val keysContent: @Composable (Modifier) -> Unit = { containerMod ->
-        Box(modifier = containerMod) {
+        Box(
+            modifier = containerMod.onGloballyPositioned { coords ->
+                rootBoxCoords = coords
+            }
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -224,11 +302,14 @@ fun KeysBoardPanel(
                                 theme = theme,
                                 cornerRadius = cornerRadius,
                                 showBorder = settings.showKeyBorders,
-                                popupOnKeypress = settings.popupOnKeypress,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(numRowHeight),
                                 fontSize = (settings.keyFontSizeSp * 0.8f).coerceIn(12f, 19f).sp,
+                                onPressChanged = { pressed, kCoords ->
+                                    if (pressed) showKeyPreview(digit, digit, kCoords)
+                                    else if (pressedPreview?.keyId == digit) pressedPreview = null
+                                },
                                 onTap = {
                                     hapticTick()
                                     onKeyPress(digit)
@@ -251,7 +332,7 @@ fun KeysBoardPanel(
                     .fillMaxWidth()
                     .onGloballyPositioned { coords ->
                         gridBoxCoords = coords
-                        recomputeKeyCenters(coords)
+                        recomputeGridMetrics(coords)
                     }
                     .pointerInput(keyPage, settings.gestureTypingEnabled, layout.id) {
                         if (keyPage == KeyPage.ALPHA && settings.gestureTypingEnabled) {
@@ -269,52 +350,56 @@ fun KeysBoardPanel(
                                 val touchSlop = viewConfig.touchSlop.coerceAtLeast(10f)
                                 var glidingStarted = false
                                 var lastAdded = startPos
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        if (glidingStarted) {
-                                            change.consume()
-                                            if (glidePoints.size >= 3) {
-                                                hapticTick()
-                                                onGestureComplete(glidePoints.toList())
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            if (glidingStarted) {
+                                                change.consume()
+                                                if (glidePoints.size >= 3) {
+                                                    hapticTick()
+                                                    currentOnGestureComplete(glidePoints.toList())
+                                                }
                                             }
-                                            isGliding = false
-                                            glidePoints.clear()
+                                            break
                                         }
-                                        break
-                                    }
-                                    if (accentTargetKey != null) {
-                                        if (glidingStarted) {
-                                            isGliding = false
-                                            glidePoints.clear()
-                                            glidingStarted = false
+                                        if (accentTargetKey != null) {
+                                            if (glidingStarted) {
+                                                isGliding = false
+                                                glidePoints.clear()
+                                                glidingStarted = false
+                                            }
+                                            continue
                                         }
-                                        continue
-                                    }
-                                    val dist = hypot(
-                                        change.position.x - startPos.x,
-                                        change.position.y - startPos.y
-                                    )
-                                    if (!glidingStarted && dist > touchSlop * 1.15f) {
-                                        glidingStarted = true
-                                        isGliding = true
-                                        glidePoints.clear()
-                                        glidePoints.add(startPos.x to startPos.y)
-                                        glidePoints.add(change.position.x to change.position.y)
-                                        lastAdded = change.position
-                                        change.consume()
-                                    } else if (glidingStarted) {
-                                        val step = hypot(
-                                            change.position.x - lastAdded.x,
-                                            change.position.y - lastAdded.y
+                                        val dist = hypot(
+                                            change.position.x - startPos.x,
+                                            change.position.y - startPos.y
                                         )
-                                        if (step >= 4f) {
+                                        if (!glidingStarted && dist > touchSlop * 1.15f) {
+                                            glidingStarted = true
+                                            isGliding = true
+                                            pressedPreview = null
+                                            glidePoints.clear()
+                                            glidePoints.add(startPos.x to startPos.y)
                                             glidePoints.add(change.position.x to change.position.y)
                                             lastAdded = change.position
+                                            change.consume()
+                                        } else if (glidingStarted) {
+                                            val step = hypot(
+                                                change.position.x - lastAdded.x,
+                                                change.position.y - lastAdded.y
+                                            )
+                                            if (step >= 4f) {
+                                                glidePoints.add(change.position.x to change.position.y)
+                                                lastAdded = change.position
+                                            }
+                                            change.consume()
                                         }
-                                        change.consume()
                                     }
+                                } finally {
+                                    isGliding = false
+                                    glidePoints.clear()
                                 }
                             }
                         }
@@ -346,10 +431,8 @@ fun KeysBoardPanel(
                                         .weight(1.35f)
                                         .height(rowHeight)
                                         .onGloballyPositioned { coords ->
-                                            val box = gridBoxCoords
-                                            if (box != null && box.isAttached && coords.isAttached) {
-                                                shiftBoundsInGrid = box.localBoundingBoxOf(coords, clipBounds = false)
-                                            }
+                                            shiftCoords = coords
+                                            recomputeGridMetrics(gridBoxCoords)
                                         },
                                     onTap = {
                                         hapticTick()
@@ -399,15 +482,18 @@ fun KeysBoardPanel(
                                     theme = theme,
                                     cornerRadius = cornerRadius,
                                     showBorder = settings.showKeyBorders,
-                                    popupOnKeypress = settings.popupOnKeypress,
                                     fontSize = keyFontSize,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(rowHeight)
                                         .onGloballyPositioned { coords ->
                                             keyCoordsMap[keyChar.lowercase()] = coords
-                                            recomputeKeyCenters(gridBoxCoords)
+                                            recomputeGridMetrics(gridBoxCoords)
                                         },
+                                    onPressChanged = { pressed, kCoords ->
+                                        if (pressed) showKeyPreview(keyChar, displayChar, kCoords)
+                                        else if (pressedPreview?.keyId == keyChar) pressedPreview = null
+                                    },
                                     onTap = {
                                         hapticTick()
                                         onKeyPress(keyChar)
@@ -437,7 +523,7 @@ fun KeysBoardPanel(
                                         while (holdActive) {
                                             holdRepeatFired = true
                                             feedbackTick(AudioManager.FX_KEYPRESS_DELETE)
-                                            onBackspaceWordDelete()
+                                            currentOnBackspaceWordDelete()
                                             delay(140L)
                                         }
                                     }
@@ -451,57 +537,63 @@ fun KeysBoardPanel(
                                         .weight(1.35f)
                                         .height(rowHeight)
                                         .onGloballyPositioned { coords ->
-                                            val box = gridBoxCoords
-                                            if (box != null && box.isAttached && coords.isAttached) {
-                                                backspaceBoundsInGrid = box.localBoundingBoxOf(coords, clipBounds = false)
-                                            }
+                                            backspaceCoords = coords
+                                            recomputeGridMetrics(gridBoxCoords)
                                         }
-                                        .pointerInput(settings.backspaceSwipeDeleteEnabled) {
+                                        .pointerInput(Unit) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
                                                 val startX = down.position.x
                                                 var isSwipingRange = false
+                                                var finishedSwipe = false
                                                 var lastTargetCount = 0
                                                 val wordStepPx = with(density) { 26.dp.toPx() }
                                                 val dragThresholdPx = with(density) { 14.dp.toPx() }
                                                 holdRepeatFired = false
                                                 holdActive = true
-                                                while (true) {
-                                                    val event = awaitPointerEvent()
-                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                                    if (!change.pressed) {
-                                                        holdActive = false
-                                                        if (isSwipingRange) {
-                                                            onBackspaceRangeFinish()
-                                                        } else if (!holdRepeatFired) {
-                                                            feedbackTick(AudioManager.FX_KEYPRESS_DELETE)
-                                                            onBackspacePress()
-                                                        }
-                                                        break
-                                                    }
-                                                    val dx = change.position.x - startX
-                                                    if (settings.backspaceSwipeDeleteEnabled && (isSwipingRange || dx < -dragThresholdPx)) {
-                                                        if (!isSwipingRange) {
+                                                try {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                        if (!change.pressed) {
                                                             holdActive = false
-                                                            isSwipingRange = true
-                                                            onBackspaceRangeStart()
-                                                        }
-                                                        change.consume()
-                                                        val desiredWords = if (dx >= -dragThresholdPx * 0.5f) {
-                                                            0
-                                                        } else {
-                                                            (((-dx - dragThresholdPx) / wordStepPx).toInt() + 1).coerceAtLeast(1)
-                                                        }
-                                                        if (desiredWords != lastTargetCount) {
-                                                            lastTargetCount = desiredWords
-                                                            onBackspaceRangeTarget(desiredWords)
-                                                            if (desiredWords > 0) {
+                                                            if (isSwipingRange) {
+                                                                finishedSwipe = true
+                                                                currentOnBackspaceRangeFinish()
+                                                            } else if (!holdRepeatFired) {
                                                                 feedbackTick(AudioManager.FX_KEYPRESS_DELETE)
+                                                                currentOnBackspacePress()
+                                                            }
+                                                            break
+                                                        }
+                                                        val dx = change.position.x - startX
+                                                        if (currentBackspaceSwipeEnabled && (isSwipingRange || dx < -dragThresholdPx)) {
+                                                            if (!isSwipingRange) {
+                                                                holdActive = false
+                                                                isSwipingRange = true
+                                                                currentOnBackspaceRangeStart()
+                                                            }
+                                                            change.consume()
+                                                            val desiredWords = if (dx >= -dragThresholdPx * 0.5f) {
+                                                                0
+                                                            } else {
+                                                                (((-dx - dragThresholdPx) / wordStepPx).toInt() + 1).coerceAtLeast(1)
+                                                            }
+                                                            if (desiredWords != lastTargetCount) {
+                                                                lastTargetCount = desiredWords
+                                                                currentOnBackspaceRangeTarget(desiredWords)
+                                                                if (desiredWords > 0) {
+                                                                    feedbackTick(AudioManager.FX_KEYPRESS_DELETE)
+                                                                }
                                                             }
                                                         }
                                                     }
+                                                } finally {
+                                                    holdActive = false
+                                                    if (isSwipingRange && !finishedSwipe) {
+                                                        currentOnBackspaceRangeFinish()
+                                                    }
                                                 }
-                                                holdActive = false
                                             }
                                         },
                                     onTap = null
@@ -513,27 +605,6 @@ fun KeysBoardPanel(
                                             tint = if (backspaceSwipeCount > 0) theme.onAccent else theme.keyText,
                                             modifier = Modifier.size(19.dp)
                                         )
-                                        if (backspaceSwipeCount > 0) {
-                                            Popup(
-                                                alignment = Alignment.TopEnd,
-                                                offset = IntOffset(-10, -110)
-                                            ) {
-                                                Surface(
-                                                    color = theme.surfaceBar,
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    border = BorderStroke(1.dp, theme.accent),
-                                                    shadowElevation = 6.dp
-                                                ) {
-                                                    Text(
-                                                        text = "◀ Delete $backspaceSwipeCount word${if (backspaceSwipeCount == 1) "" else "s"} · slide ▶ undo",
-                                                        color = theme.accent,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -682,9 +753,12 @@ fun KeysBoardPanel(
                             theme = theme,
                             cornerRadius = cornerRadius,
                             showBorder = settings.showKeyBorders,
-                            popupOnKeypress = settings.popupOnKeypress,
                             fontSize = keyFontSize,
                             modifier = mod,
+                            onPressChanged = { pressed, kCoords ->
+                                if (pressed) showKeyPreview(slotId, slotId, kCoords)
+                                else if (pressedPreview?.keyId == slotId) pressedPreview = null
+                            },
                             onTap = {
                                 hapticTick()
                                 onKeyPress(slotId)
@@ -738,10 +812,10 @@ fun KeysBoardPanel(
                                     change.consume()
                                     dragAccum += dragAmount
                                     if (dragAccum > 24f) {
-                                        onCursorSwipe(1)
+                                        currentOnCursorSwipe(1)
                                         dragAccum = 0f
                                     } else if (dragAccum < -24f) {
-                                        onCursorSwipe(-1)
+                                        currentOnCursorSwipe(-1)
                                         dragAccum = 0f
                                     }
                                 }
@@ -781,59 +855,129 @@ fun KeysBoardPanel(
             }
         }
 
-        // Quick Symbols & Accents Long-Press Popup Bar
+        // In-layout Keypress Magnifier Overlay (no Popup WindowManager tokens)
+        if (settings.popupOnKeypress) {
+            pressedPreview?.let { preview ->
+                val bubbleWidthPx = with(density) { 44.dp.toPx() }
+                val bubbleHeightPx = with(density) { 46.dp.toPx() }
+                val maxWidthPx = (rootBoxCoords?.size?.width ?: 1080).toFloat()
+                val targetX = (preview.centerX - bubbleWidthPx / 2f)
+                    .coerceIn(4f, (maxWidthPx - bubbleWidthPx - 4f).coerceAtLeast(4f))
+                val targetY = (preview.topY - bubbleHeightPx - 4f).coerceAtLeast(2f)
+                Surface(
+                    color = theme.surfaceBar,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, theme.accent),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .offset { IntOffset(targetX.roundToInt(), targetY.roundToInt()) }
+                        .zIndex(30f)
+                ) {
+                    Box(
+                        modifier = Modifier.size(width = 44.dp, height = 46.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = preview.label,
+                            color = theme.accent,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // In-layout Backspace Swipe Word-Delete Overlay
+        AnimatedVisibility(
+            visible = backspaceSwipeCount > 0,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 4.dp, end = 8.dp)
+                .zIndex(25f)
+        ) {
+            Surface(
+                color = theme.surfaceBar,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, theme.accent),
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = "◀ Delete $backspaceSwipeCount word${if (backspaceSwipeCount == 1) "" else "s"} · slide ▶ undo",
+                    color = theme.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        // In-layout Quick Symbols & Accents Long-Press Bar
         AnimatedVisibility(
             visible = accentTargetKey != null && accentOptions.isNotEmpty(),
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 4.dp, start = 8.dp, end = 8.dp)
+                .zIndex(35f)
         ) {
-            Popup(
-                alignment = Alignment.TopCenter,
-                offset = IntOffset(0, -14),
-                onDismissRequest = {
-                    accentTargetKey = null
-                    accentOptions = emptyList()
-                }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = theme.surfaceBar,
+                border = BorderStroke(1.dp, theme.accent),
+                shadowElevation = 8.dp
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = theme.surfaceBar,
-                    border = BorderStroke(1.dp, theme.accent),
-                    shadowElevation = 8.dp
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        accentOptions.forEachIndexed { idx, acc ->
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (idx == 0) theme.accent.copy(alpha = 0.22f) else theme.keyBackground)
-                                    .border(
-                                        width = if (idx == 0) 1.dp else 0.dp,
-                                        color = if (idx == 0) theme.accent else Color.Transparent,
-                                        shape = RoundedCornerShape(9.dp)
-                                    )
-                                    .clickable {
-                                        hapticTick()
-                                        onKeyPress(acc)
-                                        accentTargetKey = null
-                                        accentOptions = emptyList()
-                                    }
-                                    .testTag("long_press_option_$acc"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = acc,
-                                    color = if (idx == 0) theme.accent else theme.keyText,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold
+                    accentOptions.forEachIndexed { idx, acc ->
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (idx == 0) theme.accent.copy(alpha = 0.22f) else theme.keyBackground)
+                                .border(
+                                    width = if (idx == 0) 1.dp else 0.dp,
+                                    color = if (idx == 0) theme.accent else Color.Transparent,
+                                    shape = RoundedCornerShape(9.dp)
                                 )
-                            }
+                                .clickable {
+                                    hapticTick()
+                                    onKeyPress(acc)
+                                    accentTargetKey = null
+                                    accentOptions = emptyList()
+                                }
+                                .testTag("long_press_option_$acc"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = acc,
+                                color = if (idx == 0) theme.accent else theme.keyText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(theme.keySpecialBackground)
+                            .clickable {
+                                accentTargetKey = null
+                                accentOptions = emptyList()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close symbols",
+                            tint = theme.keySubText,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -960,16 +1104,28 @@ private fun KeyCapButton(
     cornerRadius: Dp,
     showBorder: Boolean,
     modifier: Modifier = Modifier,
-    popupOnKeypress: Boolean = true,
     subHint: String? = null,
     fontSize: androidx.compose.ui.unit.TextUnit = 19.sp,
+    onPressChanged: (Boolean, LayoutCoordinates?) -> Unit = { _, _ -> },
     onTap: () -> Unit,
     onLongPress: (() -> Unit)? = null
 ) {
     var pressed by remember { mutableStateOf(false) }
+    var keyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val currentOnPressChanged by rememberUpdatedState(onPressChanged)
+    val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pressed = false
+            currentOnPressChanged(false, keyCoords)
+        }
+    }
 
     Box(
         modifier = modifier
+            .onGloballyPositioned { keyCoords = it }
             .shadow(elevation = if (pressed) 0.dp else 1.dp, shape = RoundedCornerShape(cornerRadius))
             .clip(RoundedCornerShape(cornerRadius))
             .background(if (pressed) theme.keyPressed else theme.keyBackground)
@@ -977,70 +1133,52 @@ private fun KeyCapButton(
                 if (showBorder) Modifier.border(0.8.dp, theme.keyBorder, RoundedCornerShape(cornerRadius))
                 else Modifier
             )
-            .pointerInput(label, onLongPress) {
+            .pointerInput(Unit) {
                 coroutineScope {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (down.isConsumed) return@awaitEachGesture
                         pressed = true
+                        currentOnPressChanged(true, keyCoords)
                         var longPressFired = false
-                        val lpJob = if (onLongPress != null) {
+                        val lpAction = currentOnLongPress
+                        val lpJob = if (lpAction != null) {
                             launch {
                                 delay(330L)
                                 longPressFired = true
                                 pressed = false
-                                onLongPress()
+                                currentOnPressChanged(false, keyCoords)
+                                lpAction()
                             }
                         } else null
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null || change.isConsumed) {
-                                lpJob?.cancel()
-                                pressed = false
-                                break
-                            }
-                            if (!change.pressed) {
-                                lpJob?.cancel()
-                                pressed = false
-                                if (!longPressFired) {
-                                    onTap()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || change.isConsumed) {
+                                    break
                                 }
-                                break
+                                if (!change.pressed) {
+                                    lpJob?.cancel()
+                                    pressed = false
+                                    currentOnPressChanged(false, keyCoords)
+                                    if (!longPressFired) {
+                                        currentOnTap()
+                                    }
+                                    break
+                                }
                             }
+                        } finally {
+                            lpJob?.cancel()
+                            pressed = false
+                            currentOnPressChanged(false, keyCoords)
                         }
                     }
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        if (pressed && popupOnKeypress) {
-            Popup(
-                alignment = Alignment.TopCenter,
-                offset = IntOffset(0, -135)
-            ) {
-                Surface(
-                    color = theme.surfaceBar,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.2.dp, theme.accent),
-                    shadowElevation = 6.dp
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 44.dp, height = 48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            color = theme.accent,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
         if (subHint != null) {
             Text(
                 text = subHint,

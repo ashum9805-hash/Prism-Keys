@@ -261,10 +261,10 @@ class KeyboardSessionController(
         try {
             systemClipboard?.addPrimaryClipChangedListener(clipboardListener)
             syncFromSystemClipboard()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         scope.launch {
-            val loaded = EmojiKitchenRepository.ensureIndexLoaded(context)
+            val loaded = EmojiKitchenRepository.ensureIndexLoaded(context.applicationContext)
             refreshCompatiblePartners()
             if (_activePanel.value == KeyboardPanel.MIXER || loaded) {
                 resolveCurrentEmojiMix()
@@ -275,7 +275,7 @@ class KeyboardSessionController(
     fun dispose() {
         try {
             systemClipboard?.removePrimaryClipChangedListener(clipboardListener)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -326,13 +326,13 @@ class KeyboardSessionController(
 
     // --- Clipboard Actions ---
     fun syncFromSystemClipboard() {
-        val clip = try {
-            systemClipboard?.primaryClip
-        } catch (_: Exception) {
-            null
-        } ?: return
-        if (clip.itemCount <= 0) return
-        val text = clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+        val text = try {
+            val clip = systemClipboard?.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
         if (text.isNotEmpty()) {
             scope.launch {
                 repository.saveOrTouchClip(text)
@@ -676,6 +676,9 @@ class KeyboardSessionController(
         _lastAutoCorrectedOriginal.value = null
         _lastCommittedWord.value = text
         _aiContextState.value = ContextAiState.Idle
+        if (_shiftMode.value == ShiftMode.ONCE) {
+            _shiftMode.value = ShiftMode.OFF
+        }
         refreshSuggestions()
     }
 
@@ -950,11 +953,12 @@ class KeyboardSessionController(
     }
 
     fun resolveCurrentEmojiMix() {
+        val appCtx = context.applicationContext
         val st = _mixerState.value
         mixerJob?.cancel()
         mixerJob = scope.launch {
             _mixerPreviewState.value = EmojiMixPreviewState.Loading("Mixing ${st.emojiA} + ${st.emojiB}...")
-            when (val res = EmojiKitchenRepository.loadKitchenSticker(context, st.emojiA, st.emojiB)) {
+            when (val res = EmojiKitchenRepository.loadKitchenSticker(appCtx, st.emojiA, st.emojiB)) {
                 is EmojiKitchenLookupResult.Found -> {
                     _mixerPreviewState.value = EmojiMixPreviewState.Ready(
                         bitmap = res.bitmap,
@@ -964,7 +968,7 @@ class KeyboardSessionController(
                 }
 
                 is EmojiKitchenLookupResult.NotSupported -> {
-                    val cachedAi = EmojiKitchenRepository.getCachedAiSticker(context, st.emojiA, st.emojiB)
+                    val cachedAi = EmojiKitchenRepository.getCachedAiSticker(appCtx, st.emojiA, st.emojiB)
                     if (cachedAi != null) {
                         _mixerPreviewState.value = EmojiMixPreviewState.Ready(
                             bitmap = cachedAi,
@@ -977,7 +981,7 @@ class KeyboardSessionController(
                 }
 
                 is EmojiKitchenLookupResult.NetworkError -> {
-                    val cachedAi = EmojiKitchenRepository.getCachedAiSticker(context, st.emojiA, st.emojiB)
+                    val cachedAi = EmojiKitchenRepository.getCachedAiSticker(appCtx, st.emojiA, st.emojiB)
                     if (cachedAi != null) {
                         _mixerPreviewState.value = EmojiMixPreviewState.Ready(
                             bitmap = cachedAi,
@@ -994,13 +998,14 @@ class KeyboardSessionController(
     }
 
     fun generateAiEmojiFusion() {
+        val appCtx = context.applicationContext
         val st = _mixerState.value
         mixerJob?.cancel()
         mixerJob = scope.launch {
             _mixerPreviewState.value = EmojiMixPreviewState.Loading("AI fusing ${st.emojiA} + ${st.emojiB}...")
             when (val res = PrismAiRepository.generateEmojiFusionBitmap(st.emojiA, st.emojiB)) {
                 is AiEmojiMixResult.Success -> {
-                    EmojiKitchenRepository.saveAiStickerToCache(context, st.emojiA, st.emojiB, res.bitmap)
+                    EmojiKitchenRepository.saveAiStickerToCache(appCtx, st.emojiA, st.emojiB, res.bitmap)
                     _mixerPreviewState.value = EmojiMixPreviewState.Ready(
                         bitmap = res.bitmap,
                         source = EmojiMixSource.GEMINI_AI,
@@ -1327,9 +1332,9 @@ class KeyboardSessionController(
     // --- Voice Input ---
     fun startVoiceInput() {
         if (!voiceController.hasAudioPermission()) {
-            if (bridge.requestVoicePermissionIfNeeded()) {
-                return
-            }
+            voiceController.markPermissionRequired()
+            bridge.requestVoicePermissionIfNeeded()
+            return
         }
         voicePartialCommittedLength = 0
         voiceController.startListening(
@@ -1363,6 +1368,19 @@ class KeyboardSessionController(
         _activePanel.value = KeyboardPanel.KEYS
     }
 
+    fun onSessionPaused() {
+        if (voiceController.state.value is VoiceInputState.Listening) {
+            voiceController.stopListening()
+            if (voicePartialCommittedLength > 0) {
+                bridge.finishComposingText()
+                voicePartialCommittedLength = 0
+            }
+        }
+        if (_backspaceSwipeWordCount.value > 0 || swipeDeletedChunks.isNotEmpty()) {
+            finishBackspaceRangeDelete()
+        }
+    }
+
     fun switchSystemKeyboard() {
         bridge.switchToNextSystemIme()
     }
@@ -1372,7 +1390,27 @@ class KeyboardSessionController(
     fun resetComposingForNewField() {
         _currentWord.value = ""
         _lastAutoCorrectedOriginal.value = null
+        _aiContextState.value = ContextAiState.Idle
+        _textSelectMode.value = false
+        _keyPage.value = KeyPage.ALPHA
+        _statusBanner.value = null
+        swipeDeletedChunks.clear()
+        _backspaceSwipeWordCount.value = 0
+
+        if (_shiftMode.value != ShiftMode.CAPS_LOCK) {
+            if (panelData.value.settings.autoCapitalize) {
+                val beforeRaw = bridge.getTextBeforeCursor(4)
+                val shouldCap = beforeRaw.isEmpty() ||
+                    beforeRaw.endsWith('\n') ||
+                    beforeRaw.trimEnd().let { it.endsWith('.') || it.endsWith('!') || it.endsWith('?') }
+                _shiftMode.value = if (shouldCap) ShiftMode.ONCE else ShiftMode.OFF
+            } else {
+                _shiftMode.value = ShiftMode.OFF
+            }
+        }
+
         updateContextFromCursor()
+        refreshMathHint()
     }
 
     fun dismissBanner() {

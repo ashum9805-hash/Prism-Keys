@@ -1,8 +1,10 @@
 package com.example.keyboard.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,8 +24,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPasteGo
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -84,24 +85,14 @@ fun TranslateBoardPanel(
             Box(modifier = Modifier.weight(1f)) {
                 LanguageChip(
                     label = sourceLang,
+                    selected = showSourceMenu,
                     theme = theme,
-                    onClick = { showSourceMenu = true },
+                    onClick = {
+                        showSourceMenu = !showSourceMenu
+                        if (showSourceMenu) showTargetMenu = false
+                    },
                     modifier = Modifier.testTag("translate_source_lang")
                 )
-                DropdownMenu(
-                    expanded = showSourceMenu,
-                    onDismissRequest = { showSourceMenu = false }
-                ) {
-                    PrismAiRepository.supportedLanguages.forEach { lang ->
-                        DropdownMenuItem(
-                            text = { Text(lang) },
-                            onClick = {
-                                onSelectSourceLang(lang)
-                                showSourceMenu = false
-                            }
-                        )
-                    }
-                }
             }
 
             Box(
@@ -109,7 +100,11 @@ fun TranslateBoardPanel(
                     .size(30.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(theme.keyBackground)
-                    .clickable { onSwapLanguages() }
+                    .clickable {
+                        showSourceMenu = false
+                        showTargetMenu = false
+                        onSwapLanguages()
+                    }
                     .testTag("translate_swap_button"),
                 contentAlignment = Alignment.Center
             ) {
@@ -124,26 +119,14 @@ fun TranslateBoardPanel(
             Box(modifier = Modifier.weight(1f)) {
                 LanguageChip(
                     label = targetLang,
+                    selected = showTargetMenu,
                     theme = theme,
-                    onClick = { showTargetMenu = true },
+                    onClick = {
+                        showTargetMenu = !showTargetMenu
+                        if (showTargetMenu) showSourceMenu = false
+                    },
                     modifier = Modifier.testTag("translate_target_lang")
                 )
-                DropdownMenu(
-                    expanded = showTargetMenu,
-                    onDismissRequest = { showTargetMenu = false }
-                ) {
-                    PrismAiRepository.supportedLanguages
-                        .filter { it != "Auto-detect" }
-                        .forEach { lang ->
-                            DropdownMenuItem(
-                                text = { Text(lang) },
-                                onClick = {
-                                    onSelectTargetLang(lang)
-                                    showTargetMenu = false
-                                }
-                            )
-                        }
-                }
             }
 
             // Live Auto-Write to Original Text Box toggle pill
@@ -189,6 +172,52 @@ fun TranslateBoardPanel(
                     tint = theme.keySubText,
                     modifier = Modifier.size(16.dp)
                 )
+            }
+        }
+
+        // Inline Language Picker Strip (safe inside IME window without Popup WindowManager tokens)
+        AnimatedVisibility(visible = showSourceMenu || showTargetMenu) {
+            val isSource = showSourceMenu
+            val activeLang = if (isSource) sourceLang else targetLang
+            val langs = if (isSource) {
+                PrismAiRepository.supportedLanguages
+            } else {
+                PrismAiRepository.supportedLanguages.filter { it != "Auto-detect" }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                langs.forEach { lang ->
+                    val selected = lang == activeLang
+                    Surface(
+                        color = if (selected) theme.accent else theme.keyBackground,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.8.dp, if (selected) theme.accent else theme.keyBorder),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                if (isSource) {
+                                    onSelectSourceLang(lang)
+                                    showSourceMenu = false
+                                } else {
+                                    onSelectTargetLang(lang)
+                                    showTargetMenu = false
+                                }
+                            }
+                    ) {
+                        Text(
+                            text = lang,
+                            color = if (selected) theme.onAccent else theme.keyText,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -396,12 +425,16 @@ private fun LanguageChip(
     label: String,
     theme: KeyboardThemeSpec,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selected: Boolean = false
 ) {
     Surface(
-        color = theme.keyBackground,
+        color = if (selected) theme.accent.copy(alpha = 0.2f) else theme.keyBackground,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(0.8.dp, theme.keyBorder),
+        border = BorderStroke(
+            width = if (selected) 1.2.dp else 0.8.dp,
+            color = if (selected) theme.accent else theme.keyBorder
+        ),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
@@ -409,7 +442,7 @@ private fun LanguageChip(
     ) {
         Text(
             text = label,
-            color = theme.keyText,
+            color = if (selected) theme.accent else theme.keyText,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

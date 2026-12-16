@@ -147,6 +147,13 @@ class VoiceInputController(private val context: Context) {
         _state.value = VoiceInputState.Idle
     }
 
+    fun markPermissionRequired() {
+        _state.value = VoiceInputState.Error(
+            message = "Microphone permission is required for voice typing.",
+            needsPermission = true
+        )
+    }
+
     fun clearError() {
         if (_state.value is VoiceInputState.Error) {
             _state.value = VoiceInputState.Idle
